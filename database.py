@@ -1115,21 +1115,6 @@ def create_due_attendance() -> list[dict]:
                       AND prompted_at IS NULL""",
                 (req["reason"], stamp, stamp, req["user_id"], day),
             )
-        # Дархостҳои қаблан тасдиқшуда барои ҳамин рӯз (рухсатии оянда)
-        for req in conn.execute(
-            """SELECT user_id, reason FROM requests
-                WHERE type = 'future_absent' AND target_date = ?
-                  AND status = 'accepted' ORDER BY id""",
-            (day,),
-        ):
-            conn.execute(
-                """UPDATE attendance
-                      SET status = 'leave', reason = ?, source = 'request',
-                          prompted_at = ?, updated_at = ?
-                    WHERE user_id = ? AND work_date = ? AND status = 'pending'
-                      AND prompted_at IS NULL""",
-                (req["reason"], stamp, stamp, req["user_id"], day),
-            )
         rows = _rows(conn.execute(
             """SELECT * FROM attendance
                 WHERE work_date = ? AND status = 'pending' AND prompted_at IS NULL
