@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 APP_NAME = "SoftClub HR Control"
 VERSION = "4.6.0"
-BUILD = "2026120301"          # барои cache-busting дар панел
+BUILD = "2026120302"          # барои cache-busting дар панел
 
 
 # ──────────────────────────────────────────────────────────────────────────

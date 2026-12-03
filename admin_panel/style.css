@@ -154,7 +154,6 @@ body {
   color: var(--text);
   background-color: var(--bg);
   background-image: radial-gradient(1000px 520px at 88% -12%, color-mix(in srgb, var(--brand) 5%, transparent), transparent 62%);
-  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
@@ -615,7 +614,7 @@ input[type="date"].input, input[type="month"].input, input[type="time"].input { 
   gap: 3px;
   margin: 0 0 16px;
   padding: 11px 13px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-2);
   color: var(--text-2);
@@ -820,10 +819,10 @@ input[type="date"].input, input[type="month"].input, input[type="time"].input { 
   right: 0;
   bottom: 0;
   z-index: 40;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  display: flex;
+  align-items: stretch;
   height: calc(var(--tabbar-h) + var(--safe-b));
-  padding-bottom: var(--safe-b);
+  padding: 0 4px var(--safe-b);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -831,23 +830,35 @@ input[type="date"].input, input[type="month"].input, input[type="time"].input { 
 }
 .tab {
   position: relative;
+  flex: 1 1 0;
+  min-width: 0;
   border: 0;
   background: none;
+  padding: 4px 2px;
   color: var(--text-3);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  font-size: 10.3px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: .01em;
   transition: color .16s;
 }
+.tab span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab:focus,
+.tab:focus-visible { outline: none; }
+.tab:focus-visible svg { box-shadow: 0 0 0 2px var(--brand); }
 .tab svg {
   width: 21px;
   height: 21px;
-  padding: 3px 12px;
+  padding: 3px 14px;
   box-sizing: content-box;
   border-radius: 99px;
   stroke-width: 1.8;
@@ -1254,6 +1265,7 @@ button.item:hover { background: var(--surface-2); }
 .filters__top { display: flex; gap: 8px; align-items: stretch; }
 .filters__top .search { flex: 1; min-width: 0; }
 .filters__row { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 899px) { .filters__row > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (min-width: 900px) { .filters__row { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .filters__range { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .search { position: relative; display: block; }
@@ -1267,7 +1279,15 @@ button.item:hover { background: var(--surface-2); }
   color: var(--text-3);
   pointer-events: none;
 }
-.search input { padding-left: 38px; padding-right: 40px; }
+.search input {
+  padding-left: 36px;
+  padding-right: 12px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search input::-webkit-search-cancel-button,
+.search input::-webkit-search-decoration { -webkit-appearance: none; }
+.search:has(.search__clear:not([hidden])) input { padding-right: 38px; }
 .search__clear {
   position: absolute;
   right: 4px;
@@ -1915,8 +1935,8 @@ td.m-off { background-image: repeating-linear-gradient(135deg, transparent 0 5px
 .sheet__title { font-size: 18.5px; font-weight: 750; padding-right: 40px; letter-spacing: -.02em; }
 .sheet__text { color: var(--text-2); font-size: 13.5px; margin: 0; line-height: 1.55; }
 .sheet__text b { color: var(--text); }
-.sheet__actions { display: flex; gap: 9px; }
-.sheet__actions > .btn { flex: 1; }
+.sheet__actions { display: flex; gap: 9px; flex-wrap: wrap; }
+.sheet__actions > .btn { flex: 1 1 130px; }
 @media (min-width: 700px) {
   .sheet { align-items: center; padding: 24px; }
   .sheet__panel { max-width: 560px; border-radius: 18px; max-height: 88vh; border: 1px solid var(--border); }
@@ -2039,6 +2059,9 @@ td.m-off { background-image: repeating-linear-gradient(135deg, transparent 0 5px
   .avatar { width: 34px; height: 34px; }
   .rq { gap: 9px; }
   .rq__time { font-size: 10.5px; }
+  .ring { width: 92px; height: 92px; }
+  .ring__c b { font-size: 19px; }
+  .filters__top .btn { padding: 0 11px; }
 }
 @media print {
   .side, .tabbar, .topbar__actions, .selbar, .toast { display: none !important; }

@@ -1538,7 +1538,7 @@ async function initRequests() {
       <div class="card"><div class="card__body filters">
         <div class="filters__top">
           <label class="search">${ICON.search}
-            <input id="rq-q" class="input" type="search" placeholder="Ҷустуҷӯ: ном ё сабаб…" autocomplete="off" value="${esc(st.q)}">
+            <input id="rq-q" class="input" type="search" placeholder="Ном ё сабаб…" autocomplete="off" value="${esc(st.q)}">
             <button class="search__clear" id="rq-clear" aria-label="Тоза кардан" ${st.q ? '' : 'hidden'}>${ICON.x}</button>
           </label>
           <button class="btn btn--ghost only-phone" id="rq-ftoggle" type="button">Филтрҳо<b class="badge-inline" id="rq-fcount" hidden></b></button>
@@ -1768,7 +1768,7 @@ function initTeam() {
   if (!root.dataset.built) {
     root.innerHTML = `
       <div class="toolbar">
-        <label class="search" style="flex:1;min-width:220px">${ICON.search}<input id="tm-q" class="input" type="search" placeholder="Ҷустуҷӯи корманд…" autocomplete="off"></label>
+        <label class="search" style="flex:1;min-width:min(220px,100%)">${ICON.search}<input id="tm-q" class="input" type="search" placeholder="Номи корманд…" autocomplete="off"></label>
         <div class="toolbar__group toolbar__group--fill">
           <div class="seg" id="tm-show" ${S.attOn ? '' : 'hidden'}>
             <button data-show="active">Фаъол</button><button data-show="off">Хомӯш</button><button data-show="all">Ҳама</button>
@@ -2132,7 +2132,7 @@ function initStats() {
       <div class="toolbar">
         <div class="seg" id="st-tab" ${S.attOn ? '' : 'hidden'}><button data-tab="att">Давомот</button><button data-tab="req">Дархостҳо</button></div>
         <div class="toolbar__group">
-          <div style="min-width:210px">${periodPicker('stats', st)}</div>
+          <div style="flex:1;min-width:min(210px,100%)">${periodPicker('stats', st)}</div>
           <button class="btn btn--ghost btn--sm" id="st-export">${ICON.download} CSV</button>
         </div>
       </div>
@@ -2978,7 +2978,7 @@ function bindEyes(root) {
 function bindGlobal() {
   document.addEventListener('click', (e) => {
     const v = e.target.closest('[data-view]');
-    if (v && (v.closest('#tabbar') || v.closest('#side-nav'))) { haptic('light'); go(v.dataset.view); return; }
+    if (v && (v.closest('#tabbar') || v.closest('#side-nav'))) { v.blur(); haptic('light'); go(v.dataset.view); return; }
     const vb = e.target.closest('[data-view-btn]');
     if (vb) { haptic('light'); go(vb.dataset.viewBtn); return; }
     const a = e.target.closest('[data-action]');
