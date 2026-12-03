@@ -12,6 +12,7 @@ SoftClub / Hrcontrol — ягона манбаи танзимот.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,8 +20,8 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 
 APP_NAME = "SoftClub HR Control"
-VERSION = "4.5.0"
-BUILD = "2026111901"          # барои cache-busting дар панел
+VERSION = "4.6.0"
+BUILD = "2026120301"          # барои cache-busting дар панел
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -75,6 +76,9 @@ def _b(key: str, default: bool) -> bool:
 
 BOT_TOKEN = _s("BOT_TOKEN", "")
 GROUP_ID = _i("GROUP_ID", -1003933020249)
+ADMIN_IDS: set[int] = {
+    int(x) for x in re.findall(r"-?\d+", os.environ.get("ADMIN_IDS", ""))
+}
 
 # URL-и Mini App. Telegram ҳатман https талаб мекунад.
 WEBAPP_URL = _s("WEBAPP_URL", "https://staff.softclub.tj/")

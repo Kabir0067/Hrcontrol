@@ -41,10 +41,11 @@ NAMES = ["Ismoil Sufonqulzoda (@ismoil_121)", "Najibulloh (@NajibullohShamsudino
          "Kabir Gafurov (@kabir0067)", "Мадина Раҳимова", "Фарҳод Каримов (@farhod_k)",
          "Сабина Алиева (@sabina)", "Шерзод Турсунов", "Нигора Юсупова (@nigora_y)"]
 REASONS = {
-    "late": ["Мушкилии нақлиёт", "Роҳбандӣ", "Кори шахсӣ", "Аҳволам нағз нест", "Ба духтур рафтам"],
+    "late": ["Мушкилии нақлиёт", "Роҳбандӣ", "Кори шахсӣ", "Аҳволам хуб нест", "Ба духтур рафтам"],
     "absent": ["Бемор шудам", "Кори оилавӣ", "Ба духтур меравам", "Сафари корӣ"],
-    "at_work_waiting": ["Кори шахсӣ", "Ба банк / идора", "Хӯроки нисфирӯзӣ"],
-    "leaving_early": ["Кори шахсӣ", "Меҳмон дорам", "Кори оилавӣ", "Аҳволам нағз нест"],
+    "future_absent": ["Кори оилавӣ", "Сафари корӣ", "Маърака / тӯй"],
+    "at_work_waiting": ["Кори шахсӣ", "Ба бонк / идора", "Хӯроки нисфирӯзӣ"],
+    "leaving_early": ["Кори шахсӣ", "Меҳмон дорам", "Кори оилавӣ", "Аҳволам хуб нест"],
 }
 ABSENT = [("Бемор ҳастам", "пагоҳ меояд"), ("Кори оилавӣ", "баъди нисфирӯзӣ"),
           ("Ба духтур рафтам", "тақрибан соати 11:00"), ("Дар роҳ ҳастам", "тақрибан соати 09:40")]
@@ -67,22 +68,23 @@ def seed(n=240):
                           0 if i == 7 else 1))
         for k in range(n):
             i = rnd.choices(range(len(NAMES)), weights=[8, 6, 3, 5, 4, 2, 2, 1])[0]
-            t = rnd.choices(list(REASONS), weights=[6, 2, 3, 2])[0]
+            t = rnd.choices(list(REASONS), weights=[6, 2, 2, 3, 2])[0]
             created = now - timedelta(days=rnd.randint(0, 75), hours=rnd.randint(0, 9), minutes=rnd.randint(0, 59))
             created = created.replace(hour=rnd.choice([7, 8, 8, 8, 9, 9, 10, 12, 13, 15, 16, 17]))
             if created > now:
                 created -= timedelta(days=1)
-            minutes = 0 if t == "absent" else rnd.choice([10, 15, 20, 30, 45, 60, 90])
+            minutes = 0 if t in ("absent", "future_absent") else rnd.choice([10, 15, 20, 30, 45, 60, 90])
+            target_date = (created + timedelta(days=rnd.randint(1, 14))).strftime("%Y-%m-%d") if t == "future_absent" else None
             status = rnd.choices(["accepted", "rejected", "pending", "cancelled"], weights=[70, 12, 6, 5])[0]
             if k < 3:
                 status, created = "pending", now - timedelta(minutes=5 + k * 7)
             decided = created + timedelta(minutes=rnd.randint(1, 40)) if status in ("accepted", "rejected") else None
             conn.execute(
-                """INSERT INTO requests (user_id, name, type, reason, minutes, status, reminder_sent,
+                """INSERT INTO requests (user_id, name, type, reason, minutes, target_date, status, reminder_sent,
                    worker_confirmed, created_at, deadline_at, decided_by, decided_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (1000 + i, NAMES[i], t, rnd.choice(REASONS[t]) if rnd.random() > .1 else "Тӯй дорам <b>", minutes,
-                 status, 1, rnd.choice([None, "yes", "no"]) if status == "accepted" else None,
+                 target_date, status, 1, rnd.choice([None, "yes", "no"]) if status == "accepted" else None,
                  created.strftime(cfg.DT_FMT),
                  (created + timedelta(minutes=minutes)).strftime(cfg.DT_FMT) if minutes else None,
                  rnd.choice(["Директор (@boss)", "HR Мадина"]) if decided else None,
@@ -326,6 +328,10 @@ async def run_tests():
         r = await c.get("/api/export.csv?type=absent", headers=H)
         body = await r.text()
         check("csv export filtered", r.status == 200 and "Намеояд" in body and "Дер мекунад" not in body)
+        r = await c.get("/api/export.csv?type=future_absent", headers=H)
+        body_f = await r.text()
+        check("csv export future_absent includes target_date",
+              r.status == 200 and "Рӯзи дигар намеояд" in body_f and "Санаи дархостшуда" in body_f)
         r = await c.get(f"/api/export.csv?token={tok}")
         check("csv export via ?token=", r.status == 200)
         r = await c.get(f"/api/backup.db?token={tok}")

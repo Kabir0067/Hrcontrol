@@ -24,13 +24,14 @@ import time
 
 from telebot.async_telebot import AsyncTeleBot
 from telebot.asyncio_helper import ApiTelegramException
-from telebot.types import BotCommand
+from telebot.types import MenuButtonCommands
 
 import config as cfg
 import database as db
 import gsheet
 from admin_server import start_admin_server
 from handlers import (
+    base_commands,
     daily_backup,
     housekeeping,
     notify_overdue,
@@ -40,6 +41,7 @@ from handlers import (
     remind_attendance,
     send_daily_report,
     send_reminders,
+    sync_all_admin_menus,
 )
 
 
@@ -140,15 +142,10 @@ _stopping = False
 # ══════════════════════════════════════════════════════════════════════════
 
 async def setup_commands() -> None:
-    await bot.set_my_commands([
-        BotCommand("start", "🚀 Оғоз — омадам, рафтам, дархост" if cfg.ATTENDANCE else "🚀 Оғоз — дархости нав"),
-        *([BotCommand("reja", "🗓 Реҷаи кори ман (аз ҷадвал)")] if cfg.ATTENDANCE else []),
-        BotCommand("darkhost", "📋 Дархостҳои ман"),
-        BotCommand("bekor", "❌ Бекор кардани амали ҷорӣ"),
-        BotCommand("kumak", "ℹ️ Бот чӣ кор мекунад"),
-        BotCommand("admin", "🔐 Панели идоракунӣ"),
-    ])
-    log.info("📋 Менюи фармонҳо навсозӣ шуд")
+    await bot.set_my_commands(base_commands())
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    await sync_all_admin_menus(bot)
+    log.info("📋 Менюи фармонҳо ва тугмаи «Панел» барои админҳо навсозӣ шуд")
 
 
 async def polling_task() -> None:

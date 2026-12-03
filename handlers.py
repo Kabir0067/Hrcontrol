@@ -15,10 +15,12 @@ from __future__ import annotations
 import html
 import logging
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 
 from telebot.async_telebot import AsyncTeleBot
 from telebot.types import (
+    BotCommand,
+    BotCommandScopeChat,
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -26,6 +28,7 @@ from telebot.types import (
     ReplyKeyboardMarkup,
     KeyboardButton,
     LinkPreviewOptions,
+    MenuButtonCommands,
     MenuButtonWebApp,
     WebAppInfo,
 )
@@ -49,14 +52,15 @@ TYPES: dict[str, dict] = {
         "self": "Дер мекунам",
         "third": "Дер мекунад",
         "ask_time": True,
-        "reason_q": "Чаро дер мемонед? Интихоб кунед ё худатон нависед:",
-        "time_q": "Тақрибан чанд дақиқа дер мемонед?",
+        "ask_date": False,
+        "reason_q": "Чаро дер мекунед? Сабабро интихоб кунед ё худатон нависед:",
+        "time_q": "Тақрибан чанд дақиқа дер мекунед?",
         "time_word": "дер мекунад",
         "reasons": [
             "Мушкилии нақлиёт",
             "Роҳбандӣ",
             "Кори шахсӣ",
-            "Аҳволам нағз нест",
+            "Аҳволам хуб нест",
             "Ба духтур рафтам",
         ],
     },
@@ -65,7 +69,8 @@ TYPES: dict[str, dict] = {
         "self": "Имрӯз намеоям",
         "third": "Имрӯз намеояд",
         "ask_time": False,
-        "reason_q": "Чаро имрӯз намеоед? Интихоб кунед ё худатон нависед:",
+        "ask_date": False,
+        "reason_q": "Чаро имрӯз намеоед? Сабабро интихоб кунед ё худатон нависед:",
         "time_q": None,
         "time_word": "",
         "reasons": [
@@ -73,7 +78,26 @@ TYPES: dict[str, dict] = {
             "Кори оилавӣ",
             "Ба духтур меравам",
             "Сафари корӣ",
-            "Ҳолати фавқулодда",
+            "Кори ногаҳонӣ",
+        ],
+    },
+    "future_absent": {
+        "emoji": "📅",
+        "self": "Рӯзи дигар намеоям",
+        "third": "Рӯзи дигар намеояд",
+        "ask_time": False,
+        "ask_date": True,
+        "date_q": "Кадом рӯз омада наметавонед? Санаро интихоб кунед ё худатон нависед:",
+        "reason_q": "Чаро он рӯз намеоед? Сабабро интихоб кунед ё худатон нависед:",
+        "time_q": None,
+        "time_word": "",
+        "reasons": [
+            "Кори оилавӣ",
+            "Ба духтур меравам",
+            "Сафари корӣ",
+            "Маърака / тӯй",
+            "Кори шахсӣ",
+            "Рухсатии якрӯза",
         ],
     },
     "at_work_waiting": {
@@ -81,12 +105,13 @@ TYPES: dict[str, dict] = {
         "self": "Иҷозат мепурсам",
         "third": "Иҷозат мепурсад",
         "ask_time": True,
-        "reason_q": "Барои чӣ меравед? Интихоб кунед ё худатон нависед:",
-        "time_q": "Чанд дақиқа лозим аст?",
+        "ask_date": False,
+        "reason_q": "Барои чӣ иҷозат мепурсед? Интихоб кунед ё худатон нависед:",
+        "time_q": "Барои чанд дақиқа меравед?",
         "time_word": "иҷозат мепурсад",
         "reasons": [
             "Кори шахсӣ",
-            "Ба банк / идора",
+            "Ба бонк / идора",
             "Ба духтур",
             "Кори оилавӣ",
             "Хӯроки нисфирӯзӣ",
@@ -97,12 +122,13 @@ TYPES: dict[str, dict] = {
         "self": "Барвақт меравам",
         "third": "Барвақт меравад",
         "ask_time": True,
+        "ask_date": False,
         "reason_q": "Чаро барвақт меравед? Интихоб кунед ё худатон нависед:",
-        "time_q": "Баъди чанд дақиқа меравед?",
+        "time_q": "Пас аз чанд дақиқа меравед?",
         "time_word": "барвақт меравад",
         "reasons": [
             "Кори шахсӣ",
-            "Аҳволам нағз нест",
+            "Аҳволам хуб нест",
             "Кори оилавӣ",
             "Ба духтур",
             "Меҳмон дорам",
@@ -110,7 +136,7 @@ TYPES: dict[str, dict] = {
     },
 }
 
-TYPE_ORDER = ("late", "absent", "at_work_waiting", "leaving_early")
+TYPE_ORDER = ("late", "absent", "future_absent", "at_work_waiting", "leaving_early")
 
 # Барои мутобиқат бо коди кӯҳна (admin_server ва ғ.)
 TYPE_LABELS = {k: (v["emoji"], v["third"]) for k, v in TYPES.items()}
@@ -135,6 +161,7 @@ ATT_ETA = [
     ("tomorrow", "Пагоҳ меоям"),
 ]
 WEEKDAYS = ["душанбе", "сешанбе", "чоршанбе", "панҷшанбе", "ҷумъа", "шанбе", "якшанбе"]
+WEEKDAYS_SHORT = ["Дш", "Сш", "Чш", "Пш", "Ҷм", "Шб", "Яш"]
 MONTHS_GEN = ["январ", "феврал", "март", "апрел", "май", "июн", "июл", "август",
               "сентябр", "октябр", "ноябр", "декабр"]
 
@@ -318,6 +345,94 @@ def _plan_text(user_id: int) -> str:
 
 
 _admin_cache: dict[int, tuple[float, bool]] = {}
+_menu_cache: dict[int, tuple[float, bool]] = {}
+
+
+def base_commands() -> list[BotCommand]:
+    """Фармонҳои меню барои ҳамаи кормандон."""
+    return [
+        BotCommand("start", "🚀 Оғоз — омадам, рафтам, дархост" if cfg.ATTENDANCE else "🚀 Оғоз — дархости нав"),
+        *([BotCommand("reja", "🗓 Реҷаи кори ман (аз ҷадвал)")] if cfg.ATTENDANCE else []),
+        BotCommand("darkhost", "📋 Дархостҳои ман"),
+        BotCommand("bekor", "❌ Бекор кардан"),
+        BotCommand("kumak", "ℹ️ Бот чӣ кор мекунад"),
+    ]
+
+
+def admin_commands() -> list[BotCommand]:
+    """Фармонҳои меню барои админҳои гурӯҳ."""
+    return base_commands() + [
+        BotCommand("admin", "🛡 Панели роҳбарият"),
+    ]
+
+
+async def is_group_admin(bot: AsyncTeleBot, user_id: int) -> bool:
+    """Оё корбар админи гурӯҳи роҳбарият (ё дар ADMIN_IDS) аст? (5 дақиқа кэш)."""
+    if user_id in cfg.ADMIN_IDS:
+        return True
+    hit = _admin_cache.get(user_id)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    ok = False
+    try:
+        member = await bot.get_chat_member(cfg.GROUP_ID, user_id)
+        ok = getattr(member, "status", "") in ("creator", "administrator")
+    except Exception as exc:
+        log.debug("get_chat_member: %s", exc)
+    _admin_cache[user_id] = (time.time(), ok)
+    return ok
+
+
+async def sync_user_menu(
+    bot: AsyncTeleBot,
+    user_id: int,
+    admin: bool | None = None,
+    force: bool = False,
+) -> bool:
+    """Барои админҳо — тугмаи «Панел», барои дигарон — менюи оддии бот."""
+    if admin is None:
+        admin = await is_group_admin(bot, user_id)
+    hit = _menu_cache.get(user_id)
+    if not force and hit and hit[1] == admin and time.time() - hit[0] < 300:
+        return admin
+    if admin:
+        await _safe(bot.set_chat_menu_button(
+            chat_id=user_id,
+            menu_button=MenuButtonWebApp(text="Панел", web_app=WebAppInfo(url=cfg.WEBAPP_URL)),
+        ))
+        await _safe(bot.set_my_commands(
+            admin_commands(),
+            scope=BotCommandScopeChat(chat_id=user_id),
+        ))
+    else:
+        await _safe(bot.set_chat_menu_button(
+            chat_id=user_id,
+            menu_button=MenuButtonCommands(),
+        ))
+        await _safe(bot.delete_my_commands(
+            scope=BotCommandScopeChat(chat_id=user_id),
+        ))
+    _menu_cache[user_id] = (time.time(), admin)
+    return admin
+
+
+async def sync_all_admin_menus(bot: AsyncTeleBot) -> None:
+    """Дар оғози бот: менюи умумӣ барои кормандон ва «Панел» барои админҳо."""
+    await bot.set_my_commands(base_commands())
+    await _safe(bot.set_chat_menu_button(menu_button=MenuButtonCommands()))
+    admin_ids = set(cfg.ADMIN_IDS)
+    try:
+        admins = await bot.get_chat_administrators(cfg.GROUP_ID)
+        for m in admins or []:
+            u = getattr(m, "user", None)
+            if u and not getattr(u, "is_bot", False):
+                admin_ids.add(u.id)
+    except Exception as exc:
+        log.debug("get_chat_administrators: %s", exc)
+    now_ts = time.time()
+    for uid in admin_ids:
+        _admin_cache[uid] = (now_ts, True)
+        await sync_user_menu(bot, uid, admin=True, force=True)
 
 
 def _kb_types() -> InlineKeyboardMarkup:
@@ -328,6 +443,28 @@ def _kb_types() -> InlineKeyboardMarkup:
     return kb
 
 
+def _kb_future_dates() -> InlineKeyboardMarkup:
+    """Санаҳои наздики оянда (6 рӯз) + имкони навиштани санаи дигар."""
+    kb = InlineKeyboardMarkup(row_width=2)
+    today = cfg.now().date()
+    buttons = []
+    for offset in range(1, 7):
+        d = today + timedelta(days=offset)
+        if offset == 1:
+            label = f"Пагоҳ · {d:%d.%m} ({WEEKDAYS_SHORT[d.weekday()]})"
+        elif offset == 2:
+            label = f"Пасфардо · {d:%d.%m} ({WEEKDAYS_SHORT[d.weekday()]})"
+        else:
+            label = f"{d.day} {MONTHS_GEN[d.month - 1][:3]} · {WEEKDAYS_SHORT[d.weekday()]}"
+        buttons.append(InlineKeyboardButton(label, callback_data=f"dt:{d.isoformat()}"))
+    for i in range(0, len(buttons), 2):
+        kb.row(*buttons[i:i + 2])
+    kb.row(InlineKeyboardButton("✍️ Санаи дигар менависам", callback_data="dt:x"))
+    kb.row(InlineKeyboardButton("‹ Бозгашт", callback_data="f:back_type"),
+           InlineKeyboardButton("❌ Бекор", callback_data="f:cancel"))
+    return kb
+
+
 def _kb_reasons(req_type: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardMarkup(row_width=2)
     reasons = TYPES[req_type]["reasons"]
@@ -335,7 +472,8 @@ def _kb_reasons(req_type: str) -> InlineKeyboardMarkup:
     for i in range(0, len(buttons), 2):
         kb.row(*buttons[i:i + 2])
     kb.row(InlineKeyboardButton("✍️ Худам менависам", callback_data="r:x"))
-    kb.row(InlineKeyboardButton("‹ Бозгашт", callback_data="f:back_type"),
+    back_cb = "f:back_date" if TYPES[req_type].get("ask_date") else "f:back_type"
+    kb.row(InlineKeyboardButton("‹ Бозгашт", callback_data=back_cb),
            InlineKeyboardButton("❌ Бекор", callback_data="f:cancel"))
     return kb
 
@@ -448,27 +586,42 @@ def _kb_admin_after(req_id: int) -> InlineKeyboardMarkup:
 #  Матнҳо
 # ══════════════════════════════════════════════════════════════════════════
 
+def _date_full(day: str | None) -> str:
+    """«15 декабр, сешанбе (15.12.2026)»"""
+    d = cfg.parse_dt(day)
+    if not d:
+        return day or "—"
+    return f"{d.day} {MONTHS_GEN[d.month - 1]}, {WEEKDAYS[d.weekday()]} ({d:%d.%m.%Y})"
+
+
+def _date_short(day: str | None) -> str:
+    d = cfg.parse_dt(day)
+    return d.strftime("%d.%m.%Y") if d else (day or "—")
+
+
 def _welcome(first_name: str) -> str:
     return (
         f"👋 Салом, <b>{_esc(first_name)}</b>!\n\n"
         "Ин боти кории <b>SoftClub</b> аст.\n"
-        "Агар дер монед, наоед ё иҷозат пурсед — ҳамин ҷо нависед.\n"
-        "Роҳбарият зуд хабар мегирад ва ҷавобаш ҳам ҳамин ҷо меояд. 👇"
+        "Агар дер мекунед, имрӯз ё ягон рӯзи дигар намеоед, ё иҷозат мепурсед — ҳамин ҷо хабар диҳед.\n"
+        "Роҳбарият дарҳол мебинад ва ҷавобаш ба шумо меояд. 👇"
     )
 
 
-def _preview(req_type: str, reason: str, minutes: int) -> str:
+def _preview(req_type: str, reason: str, minutes: int, target_date: str | None = None) -> str:
     meta = TYPES[req_type]
     lines = [
         "🔎 <b>Дархости шумо</b>",
         "",
         f"{meta['emoji']} <b>{meta['self']}</b>",
-        f"📝 {_esc(reason)}",
     ]
+    if target_date:
+        lines.append(f"📆 Сана: <b>{_esc(_date_full(target_date))}</b>")
+    lines.append(f"📝 {_esc(reason)}")
     if minutes > 0:
         until = (cfg.now() + timedelta(minutes=minutes)).strftime("%H:%M")
         lines.append(f"⏳ {_human_minutes(minutes)} · то соати <b>{until}</b>")
-    lines += ["", "<i>Ҳамааш дуруст?</i>"]
+    lines += ["", "<i>Ҳамааш дуруст аст?</i>"]
     return "\n".join(lines)
 
 
@@ -488,13 +641,15 @@ def _group_text(rec: dict) -> str:
         if rec.get("deadline_at"):
             row += f" · то <b>{_clock(rec['deadline_at'])}</b>"
     lines.append(row)
+    if rec.get("target_date"):
+        lines.append(f"📆 Барои санаи: <b>{_esc(_date_full(rec['target_date']))}</b>")
 
     lines.append(f"📝 <i>{_esc(rec['reason'])}</i>")
     lines.append(f"🕒 {_stamp(rec.get('created_at'))}")
     lines.append("")
 
     if status == "pending":
-        lines.append("⏳ <i>Ҷавобро интизорем…</i>")
+        lines.append("⏳ <i>Интизори қарори роҳбарият…</i>")
     else:
         head = STATUS_WORD.get(status, status)
         if status == "cancelled":
@@ -506,9 +661,9 @@ def _group_text(rec: dict) -> str:
 
     confirmed = rec.get("worker_confirmed")
     if confirmed == "yes":
-        lines.append("✅ Корманд гуфт: ҳамааш хуб")
+        lines.append("✅ Корманд тасдиқ кард: ҳамааш хуб")
     elif confirmed == "no":
-        lines.append("⚠️ Корманд гуфт: ҳанӯз мушкил дорад")
+        lines.append("⚠️ Корманд хабар дод: ҳанӯз мушкил дорад")
 
     return "\n".join(lines)
 
@@ -519,8 +674,10 @@ def _worker_receipt(rec: dict) -> str:
         "✅ <b>Дархост фиристода шуд</b>",
         "",
         f"{meta['emoji']} {meta['self']}",
-        f"📝 {_esc(rec['reason'])}",
     ]
+    if rec.get("target_date"):
+        lines.append(f"📆 Сана: <b>{_esc(_date_full(rec['target_date']))}</b>")
+    lines.append(f"📝 {_esc(rec['reason'])}")
     if rec.get("minutes"):
         lines.append(f"⏳ {_human_minutes(rec['minutes'])} · то <b>{_clock(rec.get('deadline_at'))}</b>")
     lines += [
@@ -547,6 +704,7 @@ def _help_text(admin: bool = False) -> str:
         "«📝 Дархости нав»-ро пахш кунед ва интихоб кунед:\n"
         "🕰 <b>Дер мекунам</b> — каме дертар меоям\n"
         "🌿 <b>Имрӯз намеоям</b> — имрӯз омада наметавонам\n"
+        "📅 <b>Рӯзи дигар намеоям</b> — барои ягон рӯзи оянда пешакӣ иҷозат пурсед\n"
         "☕ <b>Иҷозат мепурсам</b> — бояд каме равам ва баргардам\n"
         "🌅 <b>Барвақт меравам</b> — имрӯз пештар меравам\n\n"
         "Сабабро интихоб кунед ё худатон нависед. "
@@ -560,7 +718,7 @@ def _help_text(admin: bool = False) -> str:
         "/reja — реҷаи кори ман\n"
         "/bekor — бекор кардан\n"
         "/kumak — ҳамин дастур\n"
-        + ("/admin — панели идора\n" if admin else "")
+        + ("/admin — панели роҳбарият\n" if admin else "")
         + "\n"
         "<i>То ҷавоби роҳбарият дархостро бекор карда метавонед.</i>"
     )
@@ -574,6 +732,7 @@ def _help_requests(admin: bool = False) -> str:
         "«📝 Дархости нав»-ро пахш кунед ва интихоб кунед:\n"
         "🕰 <b>Дер мекунам</b> — каме дертар меоям\n"
         "🌿 <b>Имрӯз намеоям</b> — имрӯз омада наметавонам\n"
+        "📅 <b>Рӯзи дигар намеоям</b> — барои ягон рӯзи оянда пешакӣ иҷозат пурсед\n"
         "☕ <b>Иҷозат мепурсам</b> — бояд каме равам ва баргардам\n"
         "🌅 <b>Барвақт меравам</b> — имрӯз пештар меравам\n\n"
         "Сабабро интихоб кунед ё худатон нависед. Ҷавоби роҳбарият ҳамин ҷо меояд.\n\n"
@@ -585,7 +744,7 @@ def _help_requests(admin: bool = False) -> str:
         "/darkhost — дархостҳои ман\n"
         "/bekor — бекор кардан\n"
         "/kumak — ҳамин дастур\n"
-        + ("/admin — панели идора\n" if admin else "")
+        + ("/admin — панели роҳбарият\n" if admin else "")
         + "\n"
         "<i>То ҷавоби роҳбарият дархостро бекор карда метавонед.</i>"
     )
@@ -601,9 +760,13 @@ def _my_requests_text(rows: list[dict]) -> str:
     lines = ["📋 <b>Дархостҳои охирини шумо</b>", ""]
     for rec in rows:
         meta = TYPES.get(rec["type"], {"emoji": "📋", "third": "Дархост"})
+        extra = ""
+        if rec.get("target_date"):
+            extra = f" · {_date_short(rec['target_date'])}"
+        elif rec.get("minutes"):
+            extra = f" · {_human_minutes(rec['minutes'])}"
         lines.append(
-            f"<code>#{rec['id']}</code> {meta['emoji']} {meta['third']}"
-            + (f" · {_human_minutes(rec['minutes'])}" if rec.get("minutes") else "")
+            f"<code>#{rec['id']}</code> {meta['emoji']} {meta['third']}{extra}"
         )
         lines.append(f"    {STATUS_WORD.get(rec['status'], rec['status'])} · {_stamp(rec['created_at'])}")
         lines.append("")
@@ -756,6 +919,13 @@ async def apply_decision(bot: AsyncTeleBot, req_id: int, decision: str, admin_na
         except Exception as exc:
             log.error("❌ Arrival check сохта нашуд (#%d): %s", req_id, exc)
 
+    # 5. Барои «рӯзи дигар намеоям» (агар давомот фаъол бошад) — рухсатӣ қайд мешавад
+    if decision == "accepted" and rec["type"] == "future_absent" and rec.get("target_date") and cfg.ATTENDANCE:
+        try:
+            db.admin_set_attendance(rec["user_id"], rec["target_date"], "leave", reason=rec.get("reason"))
+        except Exception as exc:
+            log.error("❌ Рухсатии оянда дар давомот сабт нашуд (#%d): %s", req_id, exc)
+
     return True, "Иҷозат дода шуд" if decision == "accepted" else "Рад карда шуд"
 
 
@@ -763,9 +933,11 @@ def _decision_text(rec: dict, decision: str, admin_name: str) -> str:
     who = _esc(_short_name(admin_name))
 
     if decision == "rejected":
+        date_note = (f" (барои санаи <b>{_esc(_date_full(rec.get('target_date')))}</b>)"
+                     if rec.get("target_date") else "")
         return (
             "✋ <b>Дархост рад шуд</b>\n\n"
-            f"<b>{who}</b> ба дархости <code>#{rec['id']}</code> иҷозат надод.\n"
+            f"<b>{who}</b> ба дархости <code>#{rec['id']}</code>{date_note} иҷозат надод.\n"
             "Барои тафсилот бо роҳбарият гап занед."
         )
 
@@ -780,6 +952,12 @@ def _decision_text(rec: dict, decision: str, admin_name: str) -> str:
 
     if req_type == "absent":
         lines += ["", "🌿 Роҳбарият медонад, ки имрӯз намеоед.", "Ҳамааш хуб шавад! 🙏"]
+    elif req_type == "future_absent":
+        lines += [
+            "",
+            f"📅 Роҳбарият медонад, ки санаи <b>{_esc(_date_full(rec.get('target_date')))}</b> намеоед.",
+            "Ҳамааш хуб шавад! 🙏",
+        ]
     elif rec.get("minutes") and rec.get("deadline_at"):
         if req_type == "late":
             lines += ["", f"🕰 Интизорем, ки то соати <b>{until}</b> меоед.",
@@ -819,23 +997,9 @@ def register_handlers(bot: AsyncTeleBot) -> None:
 
     # ── дохилиҳо ────────────────────────────────────────────────────────
 
-    async def is_group_admin(user_id: int) -> bool:
-        """Оё корбар админ/соҳиби гурӯҳи роҳбарият аст? (5 дақиқа кэш)."""
-        hit = _admin_cache.get(user_id)
-        if hit and time.time() - hit[0] < 300:
-            return hit[1]
-        ok = False
-        try:
-            member = await bot.get_chat_member(cfg.GROUP_ID, user_id)
-            ok = getattr(member, "status", "") in ("creator", "administrator")
-        except Exception as exc:
-            log.debug("get_chat_member: %s", exc)
-        _admin_cache[user_id] = (time.time(), ok)
-        return ok
-
     async def show_menu(chat_id: int, user, greet: bool = True) -> None:
         db.touch_employee(user.id, _display_name(user), user.username)
-        admin = await is_group_admin(user.id)
+        admin = await sync_user_menu(bot, user.id)
         if greet:
             await _safe(bot.send_message(
                 chat_id, _welcome(user.first_name or "ҳамкор"), reply_markup=_main_reply_kb(admin)))
@@ -845,18 +1009,18 @@ def register_handlers(bot: AsyncTeleBot) -> None:
                 reply_markup=_kb_home()))
         else:
             await _safe(bot.send_message(
-                chat_id, "<b>Чӣ хабар?</b>\nЯке аз инҳоро интихоб кунед:", reply_markup=_kb_types()))
+                chat_id, "<b>Чӣ дархост доред?</b>\nЯкеро интихоб кунед:", reply_markup=_kb_types()))
 
     async def not_available(chat_id: int, user) -> None:
         """Тугмаи кӯҳна (омадам/рафтам/реҷа) дар реҷаи «танҳо дархостҳо» — клавиатураи нав."""
         db.clear_state(user.id)
-        admin = await is_group_admin(user.id)
+        admin = await sync_user_menu(bot, user.id)
         await _safe(bot.send_message(
             chat_id,
             "ℹ️ Ин тугма дигар кор намекунад — ҳозирӣ дар ҷадвали корхона гузошта мешавад.\n"
             "Бот барои дархост ба роҳбарият аст.",
             reply_markup=_main_reply_kb(admin)))
-        await _safe(bot.send_message(chat_id, "<b>Чӣ хабар?</b>\nЯке аз инҳоро интихоб кунед:",
+        await _safe(bot.send_message(chat_id, "<b>Чӣ дархост доред?</b>\nЯкеро интихоб кунед:",
                                      reply_markup=_kb_types()))
 
     # ── «Ман омадам» / «Ман рафтам» / «Реҷаи кори ман» (тугмаи доимӣ ва inline) ──
@@ -926,9 +1090,23 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             return
         await do_plan(message.chat.id, message.from_user)
 
-    async def ask_reason(chat_id: int, req_type: str, message_id: int | None = None) -> None:
+    async def ask_future_date(chat_id: int, message_id: int | None = None) -> None:
+        meta = TYPES["future_absent"]
+        text = f"{meta['emoji']} <b>{meta['self']}</b>\n\n{meta['date_q']}"
+        if message_id:
+            edited = await _safe(bot.edit_message_text(
+                text, chat_id=chat_id, message_id=message_id, reply_markup=_kb_future_dates()))
+            if edited is not None:
+                return
+        await _safe(bot.send_message(chat_id, text, reply_markup=_kb_future_dates()))
+
+    async def ask_reason(chat_id: int, req_type: str, message_id: int | None = None,
+                         target_date: str | None = None) -> None:
         meta = TYPES[req_type]
-        text = f"{meta['emoji']} <b>{meta['self']}</b>\n\n{meta['reason_q']}"
+        head = f"{meta['emoji']} <b>{meta['self']}</b>"
+        if target_date:
+            head += f"\n📆 Сана: <b>{_esc(_date_full(target_date))}</b>"
+        text = f"{head}\n\n{meta['reason_q']}"
         if message_id:
             edited = await _safe(bot.edit_message_text(
                 text, chat_id=chat_id, message_id=message_id, reply_markup=_kb_reasons(req_type)))
@@ -951,7 +1129,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
         await _safe(bot.send_message(chat_id, text, reply_markup=_kb_minutes()))
 
     async def ask_confirm(chat_id: int, state: dict, message_id: int | None = None) -> None:
-        text = _preview(state["type"], state["reason"], state.get("minutes", 0))
+        text = _preview(state["type"], state["reason"], state.get("minutes", 0), state.get("target_date"))
         if message_id:
             edited = await _safe(bot.edit_message_text(
                 text, chat_id=chat_id, message_id=message_id, reply_markup=_kb_confirm()))
@@ -975,9 +1153,10 @@ def register_handlers(bot: AsyncTeleBot) -> None:
         req_type = state["type"]
         reason = state.get("reason", "—")
         minutes = int(state.get("minutes", 0))
+        target_date = state.get("target_date")
         db.touch_employee(user.id, _display_name(user), user.username)
         name = _official_name(user)                 # дар гурӯҳ — номи расмӣ
-        req_id = db.add_request(user.id, name, req_type, reason, minutes)
+        req_id = db.add_request(user.id, name, req_type, reason, minutes, target_date=target_date)
         rec = db.get_request(req_id)
         if not rec:
             await _safe(bot.send_message(chat_id, "⚠️ Хато шуд. Боз як бор кӯшиш кунед."))
@@ -991,7 +1170,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             await _safe(bot.send_message(
                 chat_id,
                 "⚠️ <b>Дархост ба роҳбарият нарасид</b>\n\n"
-                "Бот ба гурӯҳи роҳбарият навишта натавонист. Ба барномасоз хабар диҳед.",
+                "Дархост ба гурӯҳи роҳбарият фиристода нашуд. Лутфан ба маъмурият хабар диҳед.",
             ))
             log.error("❌ Ба гурӯҳ %s фиристода нашуд (дархост #%d)", GROUP_ID, req_id)
             return
@@ -1030,47 +1209,56 @@ def register_handlers(bot: AsyncTeleBot) -> None:
 
     @bot.message_handler(commands=["help", "kumak"], func=_private)
     async def cmd_help(message: Message):
-        admin = await is_group_admin(message.from_user.id)
+        admin = await sync_user_menu(bot, message.from_user.id)
         await _safe(bot.send_message(message.chat.id, _help_text(admin), reply_markup=_main_reply_kb(admin)))
 
     @bot.message_handler(commands=["darkhost", "holat", "status", "my"], func=_private)
     async def cmd_status(message: Message):
+        await sync_user_menu(bot, message.from_user.id)
         rows = db.get_user_requests(message.from_user.id, 5)
         await _safe(bot.send_message(message.chat.id, _my_requests_text(rows)))
 
     @bot.message_handler(commands=["bekor", "cancel"], func=_private)
     async def cmd_cancel(message: Message):
         had = db.clear_state(message.from_user.id)
-        text = ("❌ Бекор шуд." if had
-                else "ℹ️ Ҳозир ягон кори нотамом нест.")
-        await _safe(bot.send_message(message.chat.id, f"{text}\n\nБарои сар кардан /start-ро пахш кунед."))
+        text = ("❌ Бекор карда шуд." if had
+                else "ℹ️ Ҳозир ягон дархости нотамом нест.")
+        await _safe(bot.send_message(message.chat.id, f"{text}\n\nБарои оғози нав /start-ро пахш кунед."))
 
     @bot.message_handler(commands=["admin", "panel"], func=_private)
     async def cmd_admin(message: Message):
         db.clear_state(message.from_user.id)
+        is_admin = await sync_user_menu(bot, message.from_user.id, force=True)
+
+        if not is_admin:
+            kb = InlineKeyboardMarkup(row_width=1)
+            kb.add(InlineKeyboardButton("🌐 Кушодан дар браузер", url=cfg.WEBAPP_URL))
+            await _safe(bot.send_message(
+                message.chat.id,
+                "🔐 <b>Панели роҳбарият</b>\n\n"
+                "Ин бахш танҳо барои админҳои гурӯҳ ва роҳбарият аст.\n"
+                "Агар логин ва рамзи панел дошта бошед, аз браузер ворид шавед:\n"
+                f"<i>{_esc(cfg.WEBAPP_URL)}</i>",
+                reply_markup=kb,
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            ))
+            return
+
         kb = InlineKeyboardMarkup(row_width=1)
         kb.add(InlineKeyboardButton("📱 Кушодан дар Telegram", web_app=WebAppInfo(url=cfg.WEBAPP_URL)))
         kb.add(InlineKeyboardButton("🌐 Кушодан дар браузер", url=cfg.WEBAPP_URL))
-
-        # Барои админҳои гурӯҳ: тугмаи доимии меню — панел бидуни рамз, як пахш.
-        is_admin = await is_group_admin(message.from_user.id)
-        if is_admin:
-            try:
-                await bot.set_chat_menu_button(
-                    chat_id=message.chat.id,
-                    menu_button=MenuButtonWebApp(text="Панел", web_app=WebAppInfo(url=cfg.WEBAPP_URL)),
-                )
-            except Exception as exc:
-                log.debug("set_chat_menu_button: %s", exc)
+        scope_line = ("Давомот, дархостҳо, кормандон ва омор — дар як ҷо."
+                      if cfg.ATTENDANCE else "Дархостҳо, кормандон ва омор — дар як ҷо.")
 
         await _safe(bot.send_message(
             message.chat.id,
-            "🔐 <b>Панели идора</b>\n\n"
-            "Давомот, дархостҳо, кормандон ва омор — дар як ҷо.\n\n"
+            "🛡 <b>Панели роҳбарият</b>\n\n"
+            f"{scope_line}\n\n"
             "📱 <b>Telegram</b> — ҳамин ҷо мекушояд.\n"
             "🌐 <b>Браузер</b> — барои компютер ва планшет.\n\n"
-            + ("✅ Шумо админи гурӯҳ ҳастед — вуруд <b>бидуни рамз</b>.\n\n" if is_admin else "")
-            + f"<i>Суроға: {_esc(cfg.WEBAPP_URL)}</i>",
+            "✅ Шумо админ ҳастед — воридшавӣ <b>бидуни рамз</b>.\n"
+            "Тугмаи <b>«Панел»</b> дар поёни чат низ фаъол аст.\n\n"
+            f"<i>Суроға: {_esc(cfg.WEBAPP_URL)}</i>",
             reply_markup=kb,
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         ))
@@ -1090,7 +1278,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             kb = InlineKeyboardMarkup()
             kb.add(InlineKeyboardButton("❌ Дархости пешинаро бекор кардан",
                                         callback_data=f"c:{rec['id']}"))
-            await _safe(bot.answer_callback_query(call.id, "Дархости бе ҷавоб доред"))
+            await _safe(bot.answer_callback_query(call.id, "Дархости интизори ҷавоб доред"))
             await _safe(bot.send_message(
                 call.message.chat.id,
                 f"⏳ <b>Дархости <code>#{rec['id']}</code> ҳанӯз ҷавоб нагирифтааст.</b>\n\n"
@@ -1099,9 +1287,52 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             ))
             return
 
+        if TYPES[req_type].get("ask_date"):
+            db.set_state(call.from_user.id, {"step": "date", "type": req_type})
+            await _safe(bot.answer_callback_query(call.id))
+            await ask_future_date(call.message.chat.id, call.message.message_id)
+            return
+
         db.set_state(call.from_user.id, {"step": "reason", "type": req_type})
         await _safe(bot.answer_callback_query(call.id))
         await ask_reason(call.message.chat.id, req_type, call.message.message_id)
+
+    # ── тугмаҳо: санаи оянда ────────────────────────────────────────────
+
+    @bot.callback_query_handler(func=lambda c: c.data.startswith("dt:"))
+    async def cb_future_date(call: CallbackQuery):
+        state = db.get_state(call.from_user.id)
+        if not state or state.get("step") not in ("date", "date_text"):
+            await _safe(bot.answer_callback_query(call.id, "Ин амал аллакай тамом шуд. /start-ро пахш кунед"))
+            return
+
+        choice = call.data.split(":", 1)[1]
+        await _safe(bot.answer_callback_query(call.id))
+
+        if choice == "x":
+            state["step"] = "date_text"
+            db.set_state(call.from_user.id, state)
+            kb = InlineKeyboardMarkup()
+            kb.row(InlineKeyboardButton("‹ Бозгашт", callback_data="f:back_date"),
+                   InlineKeyboardButton("❌ Бекор", callback_data="f:cancel"))
+            await _safe(bot.edit_message_text(
+                "✍️ <b>Санаро нависед:</b>\n\n"
+                "Масалан: <code>15.12</code> ё <code>15.12.2026</code>\n"
+                "<i>Фақат санаи ояндаро нависед.</i>",
+                chat_id=call.message.chat.id, message_id=call.message.message_id,
+                reply_markup=kb,
+            ))
+            return
+
+        iso, err = _parse_future_date(choice)
+        if not iso:
+            await _safe(bot.answer_callback_query(call.id, err or "Сана нодуруст аст"))
+            return
+
+        state["target_date"] = iso
+        state["step"] = "reason"
+        db.set_state(call.from_user.id, state)
+        await ask_reason(call.message.chat.id, state["type"], call.message.message_id, target_date=iso)
 
     # ── тугмаҳо: сабаб ──────────────────────────────────────────────────
 
@@ -1109,7 +1340,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
     async def cb_reason(call: CallbackQuery):
         state = db.get_state(call.from_user.id)
         if not state or state.get("step") != "reason":
-            await _safe(bot.answer_callback_query(call.id, "Ин кор тамом шуд. /start-ро пахш кунед"))
+            await _safe(bot.answer_callback_query(call.id, "Ин амал аллакай тамом шуд. /start-ро пахш кунед"))
             return
 
         choice = call.data.split(":", 1)[1]
@@ -1140,7 +1371,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
     async def cb_minutes(call: CallbackQuery):
         state = db.get_state(call.from_user.id)
         if not state or state.get("step") != "minutes":
-            await _safe(bot.answer_callback_query(call.id, "Ин кор тамом шуд. /start-ро пахш кунед"))
+            await _safe(bot.answer_callback_query(call.id, "Ин амал аллакай тамом шуд. /start-ро пахш кунед"))
             return
 
         choice = call.data.split(":", 1)[1]
@@ -1190,7 +1421,16 @@ def register_handlers(bot: AsyncTeleBot) -> None:
 
         state = db.get_state(uid)
         if not state:
-            await _safe(bot.answer_callback_query(call.id, "Ин кор тамом шуд. /start-ро пахш кунед"))
+            await _safe(bot.answer_callback_query(call.id, "Ин амал аллакай тамом шуд. /start-ро пахш кунед"))
+            return
+
+        if action == "back_date":
+            state["step"] = "date"
+            state.pop("target_date", None)
+            state.pop("reason", None)
+            db.set_state(uid, state)
+            await _safe(bot.answer_callback_query(call.id))
+            await ask_future_date(chat_id, mid)
             return
 
         if action == "back_reason":
@@ -1198,12 +1438,12 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             state.pop("minutes", None)
             db.set_state(uid, state)
             await _safe(bot.answer_callback_query(call.id))
-            await ask_reason(chat_id, state["type"], mid)
+            await ask_reason(chat_id, state["type"], mid, target_date=state.get("target_date"))
             return
 
         if action == "send":
             if state.get("step") != "confirm":
-                await _safe(bot.answer_callback_query(call.id, "Ҳанӯз тамом нашуд"))
+                await _safe(bot.answer_callback_query(call.id, "Аввал ҳамаи бандҳоро пур кунед"))
                 return
             db.clear_state(uid)
             await _safe(bot.answer_callback_query(call.id, "📤 Фиристода шуд"))
@@ -1239,7 +1479,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
         await _safe(bot.answer_callback_query(call.id, "✅ Бекор шуд"))
         await _safe(bot.edit_message_text(
             f"🚫 <b>Дархости <code>#{req_id}</code> бекор карда шуд.</b>\n\n"
-            "Роҳбарият дигар онро намебинад.\nБарои дархости нав /start-ро пахш кунед.",
+            "Барои дархости нав /start-ро пахш кунед.",
             chat_id=call.message.chat.id, message_id=call.message.message_id,
         ))
 
@@ -1614,7 +1854,7 @@ def register_handlers(bot: AsyncTeleBot) -> None:
         })
         await _safe(bot.answer_callback_query(call.id))
         await _safe(bot.edit_message_text(
-            "✍️ <b>Хуб.</b>\n\nЧаро боз дер мемонед? Кӯтоҳ нависед:",
+            "✍️ <b>Фаҳмо.</b>\n\nЧаро боз дер мемонед? Сабабашро кӯтоҳ нависед:",
             chat_id=call.message.chat.id, message_id=call.message.message_id,
             reply_markup=_kb_cancel_only(),
         ))
@@ -1655,15 +1895,18 @@ def register_handlers(bot: AsyncTeleBot) -> None:
         # тугмаҳои клавиатураи доимӣ
         if text.startswith("📝"):
             db.clear_state(uid)
-            await _safe(bot.send_message(message.chat.id, "<b>Интихоб кунед:</b>",
+            await sync_user_menu(bot, uid)
+            await _safe(bot.send_message(message.chat.id, "<b>Чӣ дархост доред?</b>\nЯкеро интихоб кунед:",
                                          reply_markup=_kb_types()))
             return
         if text.startswith("📋"):
+            await sync_user_menu(bot, uid)
             await _safe(bot.send_message(message.chat.id,
                                          _my_requests_text(db.get_user_requests(uid, 5))))
             return
         if text.startswith("ℹ️"):
-            await _safe(bot.send_message(message.chat.id, _help_text(await is_group_admin(uid))))
+            admin = await sync_user_menu(bot, uid)
+            await _safe(bot.send_message(message.chat.id, _help_text(admin)))
             return
         if text.startswith(("✅", "🚪", "🗓")) and not cfg.ATTENDANCE:
             await not_available(message.chat.id, message.from_user)
@@ -1676,6 +1919,21 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             return
         if text.startswith("🗓"):
             await do_plan(message.chat.id, message.from_user)
+            return
+
+        if step in ("date", "date_text"):
+            iso, err = _parse_future_date(text)
+            if not iso:
+                await _safe(bot.send_message(
+                    message.chat.id,
+                    f"⚠️ {err}\n\n<i>Масалан: <code>15.12</code> ё <code>15.12.2026</code></i>",
+                    reply_markup=_kb_cancel_only(),
+                ))
+                return
+            state["target_date"] = iso
+            state["step"] = "reason"
+            db.set_state(uid, state)
+            await ask_reason(message.chat.id, state["type"], target_date=iso)
             return
 
         if step == "reason_text":
@@ -1739,14 +1997,15 @@ def register_handlers(bot: AsyncTeleBot) -> None:
             await _safe(bot.send_message(
                 message.chat.id,
                 "💡 Аз тугмаҳои боло интихоб кунед.\n"
-                "Барои аз нав сар кардан — /bekor.",
+                "Барои бекор кардан — /bekor.",
             ))
             return
 
         # ҳолати оддӣ — менюи мухтасар, на матни пурраи хушомадед
+        await sync_user_menu(bot, uid)
         await _safe(bot.send_message(
             message.chat.id,
-            "🤖 Барои дархост яке аз инҳоро интихоб кунед:",
+            "📋 Барои фиристодани дархост яке аз инҳоро интихоб кунед:",
             reply_markup=_kb_types(),
         ))
 
@@ -1786,6 +2045,48 @@ def _parse_minutes(text: str) -> int | None:
     except ValueError:
         return None
     return value if 0 < value <= MINUTES_MAX else None
+
+
+def _parse_future_date(text: str) -> tuple[str | None, str | None]:
+    """Санаи ояндаро мехонад: YYYY-MM-DD, DD.MM.YYYY ё DD.MM."""
+    raw = " ".join((text or "").strip().split())
+    if not raw:
+        return None, "Санаро нависед."
+
+    today = cfg.now().date()
+    parsed: date | None = None
+    norm = raw.replace("/", ".").replace("-", ".")
+
+    # ISO: YYYY.MM.DD
+    parts = [p for p in norm.split(".") if p]
+    if len(parts) == 3:
+        try:
+            a, b, c = (int(p) for p in parts)
+            if len(parts[0]) == 4:
+                parsed = date(a, b, c)
+            else:
+                year = c if c >= 100 else 2000 + c
+                parsed = date(year, b, a)
+        except ValueError:
+            parsed = None
+    elif len(parts) == 2:
+        try:
+            day, month = (int(p) for p in parts)
+            parsed = date(today.year, month, day)
+            if parsed < today:
+                parsed = date(today.year + 1, month, day)
+        except ValueError:
+            parsed = None
+
+    if parsed is None:
+        return None, "Формати сана нодуруст аст. Масалан: 15.12 ё 15.12.2026"
+    if parsed == today:
+        return None, "Ин сана имрӯз аст. Барои имрӯз «🌿 Имрӯз намеоям»-ро пахш кунед ё санаи ояндаро нависед."
+    if parsed < today:
+        return None, "Ин сана аллакай гузашт. Лутфан санаи ояндаро нависед."
+    if (parsed - today).days > 365:
+        return None, "Сана набояд аз 1 сол дуртар бошад."
+    return parsed.isoformat(), None
 
 
 async def _finish_arrival_delay(bot: AsyncTeleBot, chat_id: int, user,

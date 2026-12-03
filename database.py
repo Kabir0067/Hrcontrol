@@ -28,7 +28,7 @@ log = logging.getLogger("SoftClubBot")
 
 DB_PATH = cfg.DB_PATH
 
-REQ_TYPES = ("late", "absent", "at_work_waiting", "leaving_early")
+REQ_TYPES = ("late", "absent", "future_absent", "at_work_waiting", "leaving_early")
 REQ_STATUSES = ("pending", "accepted", "rejected", "cancelled")
 ATT_STATUSES = ("pending", "present", "absent", "leave")
 ATT_STATES = ("on_time", "late", "absent", "leave", "pending")
@@ -113,9 +113,10 @@ CREATE TABLE IF NOT EXISTS requests (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id          INTEGER NOT NULL,
     name             TEXT    NOT NULL,
-    type             TEXT    NOT NULL CHECK(type IN ('late','absent','at_work_waiting','leaving_early')),
+    type             TEXT    NOT NULL CHECK(type IN ('late','absent','future_absent','at_work_waiting','leaving_early')),
     reason           TEXT    NOT NULL,
     minutes          INTEGER NOT NULL DEFAULT 0,
+    target_date      TEXT,
     status           TEXT    NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected','cancelled')),
     group_msg_id     INTEGER,
     reminder_sent    INTEGER NOT NULL DEFAULT 0,
@@ -205,6 +206,7 @@ CREATE TABLE IF NOT EXISTS days_off (
 # Сутунҳое, ки метавонанд дар базаи кӯҳна набошанд.
 _EXTRA_COLUMNS = {
     "requests": {
+        "target_date":   "TEXT",
         "decided_by":    "TEXT",
         "decided_at":    "TEXT",
         "worker_msg_id": "INTEGER",
@@ -310,9 +312,57 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
                 log.info("🔧 Сутуни нав: %s.%s", table, col)
 
 
+def _migrate_future_absent_type(conn: sqlite3.Connection) -> None:
+    """Базаҳои кӯҳна навъи 'future_absent' ва сутуни target_date-ро надоштанд."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='requests'"
+    ).fetchone()
+    if not row or not row["sql"] or "'future_absent'" in row["sql"]:
+        return
+
+    log.info("🔧 Миграция: илова кардани навъи 'future_absent'…")
+    cols = _table_columns(conn, "requests")
+    keep = [c for c in (
+        "id", "user_id", "name", "type", "reason", "minutes", "target_date",
+        "status", "group_msg_id", "reminder_sent", "worker_confirmed",
+        "created_at", "deadline_at", "decided_by", "decided_at",
+        "worker_msg_id", "confirmed_at",
+    ) if c in cols]
+    col_list = ", ".join(keep)
+
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.executescript(f"""
+        CREATE TABLE requests_new (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id          INTEGER NOT NULL,
+            name             TEXT    NOT NULL,
+            type             TEXT    NOT NULL CHECK(type IN ('late','absent','future_absent','at_work_waiting','leaving_early')),
+            reason           TEXT    NOT NULL,
+            minutes          INTEGER NOT NULL DEFAULT 0,
+            target_date      TEXT,
+            status           TEXT    NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected','cancelled')),
+            group_msg_id     INTEGER,
+            reminder_sent    INTEGER NOT NULL DEFAULT 0,
+            worker_confirmed TEXT    DEFAULT NULL CHECK(worker_confirmed IN (NULL, 'yes', 'no')),
+            created_at       TEXT    NOT NULL,
+            deadline_at      TEXT,
+            decided_by       TEXT,
+            decided_at       TEXT,
+            worker_msg_id    INTEGER,
+            confirmed_at     TEXT
+        );
+        INSERT INTO requests_new ({col_list}) SELECT {col_list} FROM requests;
+        DROP TABLE requests;
+        ALTER TABLE requests_new RENAME TO requests;
+    """)
+    conn.execute("PRAGMA foreign_keys=ON")
+    log.info("✅ Миграцияи 'future_absent' анҷом ёфт.")
+
+
 def init_db() -> None:
     with _tx() as conn:
         _migrate_cancelled_status(conn)
+        _migrate_future_absent_type(conn)
         _migrate_columns(conn)
         _migrate_attendance_status(conn)
         conn.executescript(_SCHEMA)
@@ -526,7 +576,14 @@ def update_employee(user_id: int, alias: str | None = None, active: bool | None 
 #  Дархостҳо
 # ──────────────────────────────────────────────────────────────────────────
 
-def add_request(user_id: int, name: str, req_type: str, reason: str, minutes: int) -> int:
+def add_request(
+    user_id: int,
+    name: str,
+    req_type: str,
+    reason: str,
+    minutes: int,
+    target_date: str | None = None,
+) -> int:
     created_at = cfg.now_str()
     deadline_at = cfg.plus_minutes(minutes) if minutes > 0 else None
 
@@ -534,15 +591,16 @@ def add_request(user_id: int, name: str, req_type: str, reason: str, minutes: in
         cur = conn.execute(
             """
             INSERT INTO requests
-                (user_id, name, type, reason, minutes, status,
+                (user_id, name, type, reason, minutes, target_date, status,
                  reminder_sent, created_at, deadline_at)
-            VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
             """,
-            (user_id, name, req_type, reason, minutes, created_at, deadline_at),
+            (user_id, name, req_type, reason, minutes, target_date, created_at, deadline_at),
         )
         req_id = int(cur.lastrowid)
 
-    log.info("📝 Дархости #%d аз %s (%s, %d дақ.)", req_id, name, req_type, minutes)
+    log.info("📝 Дархости #%d аз %s (%s, %d дақ.%s)", req_id, name, req_type, minutes,
+             f", сана={target_date}" if target_date else "")
     return req_id
 
 
@@ -1041,6 +1099,36 @@ def create_due_attendance() -> list[dict]:
                       AND prompted_at IS NULL""",
                 (req["reason"], _request_eta(req["type"], req["deadline_at"]),
                  stamp, stamp, req["user_id"], day),
+            )
+        # Дархостҳои тасдиқшудаи «рӯзи дигар намеоям» барои имрӯз — рухсатӣ
+        for req in conn.execute(
+            """SELECT user_id, reason FROM requests
+                WHERE type = 'future_absent' AND target_date = ? AND status = 'accepted'
+                ORDER BY id""",
+            (day,),
+        ):
+            conn.execute(
+                """UPDATE attendance
+                      SET status = 'leave', reason = ?, source = 'request',
+                          prompted_at = ?, updated_at = ?
+                    WHERE user_id = ? AND work_date = ? AND status = 'pending'
+                      AND prompted_at IS NULL""",
+                (req["reason"], stamp, stamp, req["user_id"], day),
+            )
+        # Дархостҳои қаблан тасдиқшуда барои ҳамин рӯз (рухсатии оянда)
+        for req in conn.execute(
+            """SELECT user_id, reason FROM requests
+                WHERE type = 'future_absent' AND target_date = ?
+                  AND status = 'accepted' ORDER BY id""",
+            (day,),
+        ):
+            conn.execute(
+                """UPDATE attendance
+                      SET status = 'leave', reason = ?, source = 'request',
+                          prompted_at = ?, updated_at = ?
+                    WHERE user_id = ? AND work_date = ? AND status = 'pending'
+                      AND prompted_at IS NULL""",
+                (req["reason"], stamp, stamp, req["user_id"], day),
             )
         rows = _rows(conn.execute(
             """SELECT * FROM attendance
@@ -1739,9 +1827,10 @@ def _filter_clause(
     if search:
         needle = f"%{search.lower()}%"
         where.append("(ulower(r.name) LIKE ? OR ulower(r.reason) LIKE ? OR "
+                     "COALESCE(r.target_date, '') LIKE ? OR "
                      "r.user_id IN (SELECT user_id FROM employees WHERE "
                      "ulower(COALESCE(NULLIF(TRIM(alias), ''), sheet_name)) LIKE ?))")
-        params += [needle, needle, needle]
+        params += [needle, needle, needle, needle]
     return " AND ".join(where), params
 
 
@@ -1794,6 +1883,7 @@ def get_worker_stats(date_from: str | None = None, date_to: str | None = None) -
                    COUNT(*)                                         AS total,
                    COALESCE(SUM(r.type = 'late'), 0)                AS late,
                    COALESCE(SUM(r.type = 'absent'), 0)              AS absent,
+                   COALESCE(SUM(r.type = 'future_absent'), 0)       AS future_absent,
                    COALESCE(SUM(r.type = 'leaving_early'), 0)       AS leaving_early,
                    COALESCE(SUM(r.type = 'at_work_waiting'), 0)     AS at_work_waiting,
                    COALESCE(SUM(r.status = 'accepted'), 0)          AS accepted,

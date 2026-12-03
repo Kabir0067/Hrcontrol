@@ -65,12 +65,13 @@ const ICON = {
 /* ══════════════ Луғатҳо ══════════════ */
 
 const TYPE = {
-  late:            { label: 'Дер меояд',        short: 'Дер',     color: 'var(--warn)',   pill: 'warn' },
-  absent:          { label: 'Намеояд',         short: 'Намеояд', color: 'var(--danger)', pill: 'danger' },
-  at_work_waiting: { label: 'Иҷозат мепурсад', short: 'Иҷозат',  color: 'var(--info)',   pill: 'info' },
-  leaving_early:   { label: 'Барвақт меравад', short: 'Барвақт', color: 'var(--violet)', pill: 'violet' },
+  late:            { label: 'Дер меояд',        short: 'Дер',         color: 'var(--warn)',   pill: 'warn' },
+  absent:          { label: 'Намеояд',         short: 'Намеояд',     color: 'var(--danger)', pill: 'danger' },
+  future_absent:   { label: 'Рӯзи дигар',      short: 'Рӯзи дигар',  color: 'var(--brand)',  pill: 'brand' },
+  at_work_waiting: { label: 'Иҷозат мепурсад', short: 'Иҷозат',      color: 'var(--info)',   pill: 'info' },
+  leaving_early:   { label: 'Барвақт меравад', short: 'Барвақт',     color: 'var(--violet)', pill: 'violet' },
 };
-const TYPE_ORDER = ['late', 'absent', 'at_work_waiting', 'leaving_early'];
+const TYPE_ORDER = ['late', 'absent', 'future_absent', 'at_work_waiting', 'leaving_early'];
 
 const STATUS = {
   pending:   { label: 'Интизори қарор',  pill: 'warn',   color: 'var(--warn)' },
@@ -462,11 +463,11 @@ function deferDelete(key, { text, apply, revert, commit, done }) {
     pendingDeletes.delete(key);
     revert();
     haptic('light');
-    toast('Бозгардонида шуд');
+    toast('Баргардонида шуд');
   };
   entry.timer = setTimeout(entry.flush, UNDO_MS);
   pendingDeletes.set(key, entry);
-  toast(text, '', { action: 'Бозгардондан', onAction: entry.undo, duration: UNDO_MS });
+  toast(text, '', { action: 'Баргардондан', onAction: entry.undo, duration: UNDO_MS });
 }
 
 function flushDeletes() { [...pendingDeletes.values()].forEach((e) => e.flush()); }
@@ -496,7 +497,7 @@ function logout(expired = false) {
   $$('.view').forEach((v) => { v.innerHTML = ''; delete v.dataset.built; });
   closeSheet();
   showLogin();
-  if (expired) toast('Сессия тамом шуд — аз нав ворид шавед');
+  if (expired) toast('Муҳлати вуруд гузашт — аз нав ворид шавед');
 }
 
 async function doLogin(e) {
@@ -742,6 +743,7 @@ function reasonItems(reasons, limit = 12) {
 function requestCard(rec, opts = {}) {
   known.set(rec.id, rec);
   const sel = S.req.selected.has(rec.id);
+  const targetDay = rec.target_date ? pill(fmtDateShort(rec.target_date), '', ICON.calendar) : '';
   const minutes = rec.minutes ? pill(fmtMinutes(rec.minutes), '', ICON.clock) : '';
   const quick = opts.quick && rec.status === 'pending' ? `<div class="rq__quick">
       <button class="btn btn--soft-ok btn--sm" data-decide="accepted" data-id="${rec.id}">${ICON.check} Иҷозат</button>
@@ -752,7 +754,7 @@ function requestCard(rec, opts = {}) {
     ${avatar(nameOf(rec), rec.user_id)}
     <div class="rq__main">
       <div class="rq__top"><span class="rq__name">${esc(nameOf(rec))}</span><span class="rq__id">#${rec.id}</span><span class="rq__time">${esc(fmtRelative(rec.created_at))}</span></div>
-      <div class="rq__meta">${typePill(rec.type)}${minutes}${opts.hideStatus ? '' : statusPill(rec.status)}</div>
+      <div class="rq__meta">${typePill(rec.type)}${targetDay}${minutes}${opts.hideStatus ? '' : statusPill(rec.status)}</div>
       <div class="rq__reason">${esc(rec.reason)}</div>
       ${quick}
     </div>
@@ -1715,9 +1717,10 @@ async function openRequest(id) {
   if (!rec) return;
   const confirmed = { yes: 'Бале, ҳамааш хуб', no: 'Не / ҷавоб надод' }[rec.worker_confirmed] || '—';
   const rows = [
+    rec.target_date ? ['Барои санаи', fmtDay(rec.target_date)] : null,
     rec.minutes ? ['Вақт', `${fmtMinutes(rec.minutes)}${rec.deadline_at ? ` · то ${fmtClock(rec.deadline_at)}` : ''}`] : null,
     ['Фиристода шуд', fmtDateTime(rec.created_at)],
-    rec.decided_by ? ['Қарор кард', shortName(rec.decided_by)] : null,
+    rec.decided_by ? ['Қарор дод', shortName(rec.decided_by)] : null,
     rec.decided_at && rec.status !== 'pending' ? ['Вақти қарор', fmtDateTime(rec.decided_at)] : null,
     rec.status === 'accepted' && rec.minutes && rec.type !== 'absent' ? ['Ҷавоби корманд', confirmed] : null,
   ].filter(Boolean);
@@ -2293,9 +2296,9 @@ function renderReqStats(d) {
     <button class="person" data-uid="${w.user_id}">
       <div class="person__head"><span class="muted" style="width:18px;text-align:center;font-weight:700">${i + 1}</span>${avatar(w.name, w.user_id, 'avatar--sm')}
         <div class="person__who"><b>${esc(shortName(w.name))}</b>
-          <small>Дер ${w.late} · Намеояд ${w.absent} · ${TYPE.at_work_waiting.short} ${w.at_work_waiting} · Барвақт ${w.leaving_early}</small></div>
+          <small>Дер ${w.late} · Намеояд ${w.absent} · Рӯзи дигар ${w.future_absent || 0} · ${TYPE.at_work_waiting.short} ${w.at_work_waiting} · Барвақт ${w.leaving_early}</small></div>
         <div class="person__score"><b>${w.total}</b><small>${w.late_minutes ? fmtHours(w.late_minutes) : 'дархост'}</small></div></div>
-      ${typeStackbar({ late: w.late, absent: w.absent, at_work_waiting: w.at_work_waiting, leaving_early: w.leaving_early })}
+      ${typeStackbar({ late: w.late, absent: w.absent, future_absent: w.future_absent || 0, at_work_waiting: w.at_work_waiting, leaving_early: w.leaving_early })}
     </button>`).join('');
   const hourMax = Math.max(1, ...d.hours.slice(6, 22));
   const heat = d.hours.slice(6, 22).map((v, i) => {
@@ -2333,7 +2336,7 @@ function renderReqStats(d) {
         <div class="card__body"><div class="heat">${heat}</div></div></div>
       <div class="card span-2"><div class="card__head"><h2>Кормандон</h2><span class="spacer"></span><button class="linkbtn" data-goto="team">Ҳама ›</button></div>
         <div class="list">${workersRows}</div></div>
-      ${d.deciders.length ? `<div class="card span-2"><div class="card__head"><h2>Кӣ қарор қабул кард</h2></div>
+      ${d.deciders.length ? `<div class="card span-2"><div class="card__head"><h2>Кӣ баррасӣ кард</h2></div>
         <div class="card__body">${hbars(d.deciders.map((x) => ({
           label: shortName(x.name), value: x.total,
           segments: [{ value: x.accepted, color: 'var(--ok)' }, { value: x.rejected, color: 'var(--danger)' }],

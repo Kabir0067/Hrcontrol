@@ -46,7 +46,7 @@ BACKUP_DIR = cfg.BACKUP_DIR
 BACKUP_KEEP = cfg.BACKUP_KEEP
 
 # Telegram user_id-ҳое, ки бе рамз ба панел медароянд (ғайр аз админҳои гурӯҳ).
-ADMIN_IDS = {int(x) for x in re.findall(r"-?\d+", os.environ.get("ADMIN_IDS", ""))}
+ADMIN_IDS = cfg.ADMIN_IDS
 _tg_admin_cache: dict[int, tuple[float, bool]] = {}
 
 # ip → [timestamp, …] барои маҳдудкунии вуруд
@@ -899,8 +899,13 @@ async def handle_backup_download(request: web.Request) -> web.Response:
 #  Экспорт ва статика
 # ══════════════════════════════════════════════════════════════════════════
 
-_TYPE_TG = {"late": "Дер мекунад", "absent": "Намеояд",
-            "at_work_waiting": "Иҷозат мепурсад", "leaving_early": "Барвақт меравад"}
+_TYPE_TG = {
+    "late": "Дер мекунад",
+    "absent": "Намеояд",
+    "future_absent": "Рӯзи дигар намеояд",
+    "at_work_waiting": "Иҷозат мепурсад",
+    "leaving_early": "Барвақт меравад",
+}
 _STATUS_TG = {"pending": "Дар интизорӣ", "accepted": "Иҷозат", "rejected": "Рад",
               "cancelled": "Бекор"}
 
@@ -910,11 +915,12 @@ async def handle_export(request: web.Request) -> web.Response:
     rows = db.export_rows(**_filters(request.query))
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n", delimiter=";")
-    writer.writerow(["№", "Корманд", "Навъ", "Сабаб", "Дақиқа", "Вазъият",
-                     "Қарор кард", "Тасдиқи корманд", "Сана", "Мӯҳлат"])
+    writer.writerow(["№", "Корманд", "Навъ", "Санаи дархостшуда", "Сабаб", "Дақиқа", "Вазъият",
+                     "Қарор дод", "Тасдиқи корманд", "Сана", "Муҳлат"])
     for r in rows:
         writer.writerow([
-            r["id"], r.get("alias") or r["name"], _TYPE_TG.get(r["type"], r["type"]), r["reason"],
+            r["id"], r.get("alias") or r["name"], _TYPE_TG.get(r["type"], r["type"]),
+            r.get("target_date") or "", r["reason"],
             r["minutes"] or "", _STATUS_TG.get(r["status"], r["status"]),
             r.get("decided_by") or "",
             {"yes": "Бале", "no": "Не"}.get(r.get("worker_confirmed") or "", ""),

@@ -73,7 +73,22 @@ class FakeBot(AsyncTeleBot):
         return True
 
     async def get_chat_member(self, chat_id, user_id):
-        return SimpleNamespace(status="member")
+        return SimpleNamespace(status="administrator" if user_id == 900 else "member")
+
+    async def get_chat_administrators(self, chat_id):
+        return [SimpleNamespace(user=SimpleNamespace(id=900, is_bot=False))]
+
+    async def set_chat_menu_button(self, chat_id=None, menu_button=None):
+        self.calls.append(("menu_btn", chat_id, getattr(menu_button, "text", None), getattr(menu_button, "type", None)))
+        return True
+
+    async def set_my_commands(self, commands, scope=None):
+        self.calls.append(("set_cmds", getattr(scope, "chat_id", None), [c.command for c in commands], None))
+        return True
+
+    async def delete_my_commands(self, scope=None):
+        self.calls.append(("del_cmds", getattr(scope, "chat_id", None), None, None))
+        return True
 
     def take(self):
         out, self.calls = self.calls, []
@@ -178,6 +193,125 @@ async def run():
     check("…with approve / reject buttons", any(cb and cb.startswith("d:a:") for cb in callbacks(group[0][3])))
     check("request saved", db.get_user_requests(U, 1)[0]["type"] == "late")
     check("no attendance record from the request", db.get_today_attendance(U) is None)
+
+    # ── тугмаи меню: админ → «Панел», дигарон → менюи бот ───────────────
+    ADMIN_UID = 900
+    cfg.ADMIN_IDS.add(901)
+    handlers._admin_cache.clear()
+    handlers._menu_cache.clear()
+    await handlers.sync_all_admin_menus(bot)
+    calls = bot.take()
+    check("global default menu button is commands",
+          any(c == ("menu_btn", None, None, "commands") for c in calls), calls)
+    check("global commands hide /admin",
+          any(c[0] == "set_cmds" and c[1] is None and "admin" not in c[2] for c in calls), calls)
+    check("group admin gets UTF-8 «Панел» web_app button",
+          any(c == ("menu_btn", ADMIN_UID, "Панел", "web_app") for c in calls), calls)
+    check("ADMIN_IDS user gets «Панел» web_app button",
+          any(c == ("menu_btn", 901, "Панел", "web_app") for c in calls), calls)
+    check("admin gets /admin command scope",
+          any(c[0] == "set_cmds" and c[1] == ADMIN_UID and "admin" in c[2] for c in calls), calls)
+
+    handlers._menu_cache.clear()
+    calls = await say(U, "/start")
+    check("regular user /start resets menu button to commands",
+          any(c == ("menu_btn", U, None, "commands") for c in calls), calls)
+    calls = await say(U, "/admin")
+    check("non-admin /admin does not grant web_app menu button",
+          any(c == ("menu_btn", U, None, "commands") for c in calls)
+          and not any(c[0] == "menu_btn" and c[1] == U and c[3] == "web_app" for c in calls), calls)
+    calls = await say(ADMIN_UID, "/start")
+    check("admin /start keeps «Панел» button",
+          any(c == ("menu_btn", ADMIN_UID, "Панел", "web_app") for c in calls), calls)
+
+    # ── дархост барои рӯзи дигари оянда (future_absent) ─────────────────
+    # Дархости пешинаро бекор мекунем ё тасдиқ мекунем
+    prev_id = db.get_user_requests(U, 1)[0]["id"]
+    await handlers.apply_decision(bot, prev_id, "accepted", "Роҳбар")
+    bot.take()
+
+    calls = await press(U, "t:future_absent")
+    dt_cbs = [cb for c in calls if c[0] == "edit" for cb in callbacks(c[3]) if cb]
+    check("future_absent asks future date first",
+          any(cb.startswith("dt:2026-11-") for cb in dt_cbs) and "dt:x" in dt_cbs, dt_cbs)
+
+    calls = await press(U, "dt:2026-11-21")
+    check("choosing quick date asks reason with date",
+          any("21 ноябр" in (c[2] or "") for c in calls if c[0] == "edit"))
+    await press(U, "r:0")
+    calls = await press(U, "f:send")
+    group = [c for c in calls if c[0] == "send" and c[1] == cfg.GROUP_ID]
+    rec = db.get_user_requests(U, 1)[0]
+    check("future_absent saved with target_date",
+          rec["type"] == "future_absent" and rec["target_date"] == "2026-11-21", rec)
+    check("group message shows future date",
+          len(group) == 1 and "21 ноябр" in (group[0][2] or "") and "Рӯзи дигар намеояд" in (group[0][2] or ""))
+
+    ok, _ = await handlers.apply_decision(bot, rec["id"], "accepted", "Роҳбар")
+    calls = bot.take()
+    check("accept future_absent notifies worker with date",
+          ok and any(c[0] == "send" and c[1] == U and "21 ноябр" in (c[2] or "") for c in calls))
+
+    calls = await say(U, "/darkhost")
+    check("/darkhost lists future target date",
+          any(c[0] == "send" and "21.11.2026" in (c[2] or "") for c in calls))
+
+    # ── навиштани санаи дастӣ + рад ────────────────────────────────────
+    await press(U, "t:future_absent")
+    await press(U, "dt:x")
+    calls = await say(U, "19.11.2026")
+    check("today rejected for future_absent", any("имрӯз" in (c[2] or "").lower() for c in calls))
+    calls = await say(U, "10.11.2026")
+    check("past date rejected for future_absent", any("гузашт" in (c[2] or "").lower() for c in calls))
+    calls = await say(U, "15.12.2026")
+    check("valid future date moves to reason", any("15 декабр" in (c[2] or "") for c in calls))
+    await press(U, "r:x")
+    await say(U, "Ба тӯйи бародарам меравам")
+    await press(U, "f:send")
+    bot.take()
+    rec2 = db.get_user_requests(U, 1)[0]
+    check("typed future date & reason saved",
+          rec2["target_date"] == "2026-12-15" and rec2["reason"] == "Ба тӯйи бародарам меравам")
+    await handlers.apply_decision(bot, rec2["id"], "rejected", "Роҳбар")
+    calls = bot.take()
+    check("reject future_absent notifies worker with date",
+          any(c[0] == "send" and c[1] == U and "15 декабр" in (c[2] or "") and "рад" in (c[2] or "").lower() for c in calls))
+
+    # ── миграцияи базаи кӯҳна (бе future_absent дар CHECK) ──────────────
+    import sqlite3
+    old_db = os.path.join(TMP, "legacy.db")
+    conn = sqlite3.connect(old_db)
+    conn.executescript("""
+        CREATE TABLE requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL CHECK(type IN ('late','absent','at_work_waiting','leaving_early')),
+            reason TEXT NOT NULL,
+            minutes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected','cancelled')),
+            group_msg_id INTEGER,
+            reminder_sent INTEGER NOT NULL DEFAULT 0,
+            worker_confirmed TEXT DEFAULT NULL,
+            created_at TEXT NOT NULL,
+            deadline_at TEXT
+        );
+        INSERT INTO requests (user_id, name, type, reason, minutes, status, created_at)
+        VALUES (10, 'Саид', 'late', 'Роҳбандӣ', 15, 'accepted', '2026-11-01 08:30:00');
+    """)
+    conn.close()
+    prev_db = db.DB_PATH
+    db.DB_PATH = old_db
+    try:
+        db.init_db()
+        new_id = db.add_request(10, "Саид", "future_absent", "Сафар", 0, target_date="2026-12-20")
+        migrated = db.get_request(new_id)
+        old_kept = db.get_request(1)
+        check("legacy DB migrated to allow future_absent and keep old rows",
+              old_kept and old_kept["reason"] == "Роҳбандӣ"
+              and migrated and migrated["type"] == "future_absent" and migrated["target_date"] == "2026-12-20")
+    finally:
+        db.DB_PATH = prev_db
 
 
 asyncio.run(run())
